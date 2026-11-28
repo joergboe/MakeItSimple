@@ -7,8 +7,11 @@
 # macro to display information
 due_to = @echo 'Run target $@ - Due to $?'
 
-# default target
-my_program :
+# link all together
+my_program : main.o src1.o src2.o
+	$(due_to)
+	g++ -o my_program main.o src1.o src2.o -std=c++20 -fmodules
+	@echo
 
 # main.dep
 main.o : main.cpp header2.h
@@ -43,12 +46,6 @@ src1.o gcm.cache/module1.gcm : src1.cpp
 src2.o gcm.cache/module2.gcm : src2.cpp
 	$(due_to)
 	g++ -o src2.o src2.cpp -c -std=c++20 -fmodules
-	@echo
-
-# link all together
-my_program : main.o src1.o src2.o
-	$(due_to)
-	g++ -o my_program main.o src1.o src2.o -std=c++20 -fmodules
 	@echo
 
 .PHONY : clean

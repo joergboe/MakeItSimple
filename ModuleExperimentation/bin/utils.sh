@@ -1,6 +1,6 @@
 # *** Shell Utilities ***
 
-# Print a red error message to stderr and exit. If the return code is 2, then $4 follows the error message.
+# Print a red error message to stderr and exit. If the return code is 2, then $3 follows the error message.
 # Parameters:
 #    $1 - message
 #    $2 - return code
@@ -228,39 +228,48 @@ read_mmap() {
 	read_mmap_src=()
 	read_mmap_cmi=()
 
-	local -a arr
 	local src cmi
 	local first_line=1
-	while read -r -a arr; do
+	while read -r ; do
 
-		if [[ -n ${first_line} ]]; then
-			first_line=
-			if [[ ${#arr[*]} -gt 0 && ${arr[0]} = \$root ]]; then
-				if [[ ${#arr[*]} -gt 1 ]]; then
-					read_mmap_root="${arr[1]}"
+		if [[ ${REPLY} =~ ^[[:blank:]]*([^[:blank:]]+)[[:blank:]]*(.*) ]]; then
+
+			if [[ -n ${first_line} ]]; then
+				first_line=
+				if [[ ${BASH_REMATCH[1]} = \$root ]]; then
+					read_mmap_root="${BASH_REMATCH[2]}"
 					if [[ "${read_mmap_root}" = '.' ]]; then
 						read_mmap_root=
+					else
+						while [[ "${read_mmap_root}" != '/' && "${read_mmap_root}" = */ ]]; do
+							read_mmap_root="${read_mmap_root:0: -1}"
+						done
 					fi
+					[ -z "${verbose}" ] || echo "Using cache root '${read_mmap_root}'"
+					continue
+				else
+					[ -z "${verbose}" ] || echo "No cache root found."
 				fi
-				[ -z "${verbose}" ] || echo "Using cache root '${read_mmap_root}'"
-				continue
 			fi
-			[ -z "${verbose}" ] || echo "No cache root found."
-		fi
 
-		[[ ${#arr[*]} -ne 2 ]] && error "Ignored line in mapfile '${arr[*]}'"
-		src="${arr[0]/#.\//}"
-		if [ -n "${read_mmap_root}" ]; then
-			cmi="${read_mmap_root}/${arr[1]}"
+			src="${BASH_REMATCH[1]/#.\//}"
+			if [[ -n "${read_mmap_root}" && "${BASH_REMATCH[2]}" != /* ]]; then
+				cmi="${read_mmap_root}/${BASH_REMATCH[2]}"
+			else
+				cmi="${BASH_REMATCH[2]}"
+			fi
+			read_mmap_src+=( "${src}" )
+			read_mmap_cmi+=( "${cmi}" )
+			[ -z "${verbose}" ] || { echo "${src} ${cmi}"; }
+
 		else
-			cmi="${arr[1]}"
+			if [[ -n ${first_line} ]]; then
+				first_line=
+			fi
+			warning "Ignored line in mapfile '${REPLY}'"
 		fi
-		read_mmap_src+=( "${src}" )
-		read_mmap_cmi+=( "${cmi}" )
-		[ -z "${verbose}" ] || { echo "${src} ${cmi}"; }
-
 	done < "$1"
-	if [ ${#arr[*]} != 0 ]; then
+	if [[ -n ${REPLY}  ]]; then
 		warning "Missing final nl in mapper file $1. Line ignored!"
 	fi
 }

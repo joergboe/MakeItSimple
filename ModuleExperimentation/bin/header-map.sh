@@ -104,7 +104,8 @@ while getopts 'hvr' arg; do
 		h) myhelp; exit 0;;
 		v) verbose=1;;
 		r) root_line=1;;
-		\? | *) echo "$usage"; exit 2;;
+		\?) echo "$usage"; exit 2;;
+		*) errexit "Failure in option processing" 1
 	esac
 done
 readonly verbose

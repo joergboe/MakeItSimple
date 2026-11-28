@@ -4,8 +4,12 @@
 # macro to display information
 due_to = @echo 'Run target $@ - Due to $?'
 
-# default target
-my_program :
+# link all together
+my_program : main.o src1.o src2.o
+	$(due_to)
+	@useCpu.sh -s 2
+	g++ -o my_program main.o src1.o src2.o -std=c++20 -fmodules
+	@echo
 
 # cstdio.dep
 CXX_UNIT_OBJ_SRC_MOD_IF_REQ_LIST += cstdio;cstdio.o;/usr/include/c++/16/cstdio;/usr/include/c++/16/cstdio;1
@@ -76,13 +80,6 @@ src2.o gcm.cache/module2.gcm &: src2.cpp gcm.cache/,/header2.h.gcm
 	$(due_to)
 	@useCpu.sh -s 2
 	g++ -o src2.o src2.cpp -c -std=c++20 -fmodules
-	@echo
-
-# link all together
-my_program : main.o src1.o src2.o
-	$(due_to)
-	@useCpu.sh -s 2
-	g++ -o my_program main.o src1.o src2.o -std=c++20 -fmodules
 	@echo
 
 .PHONY :  clean

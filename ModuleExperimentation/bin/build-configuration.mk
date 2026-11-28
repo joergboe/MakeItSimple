@@ -15,7 +15,7 @@
 #
 # request_header_translation: 1 if header translation is requested, empty otherwise
 #
-# external_module_map: the name of the mapping file for external module CMI files
+# ext_modmap_list: The list with names of mapping files for external module CMI files.
 #
 # user_mapping: 1 if we use a non default module mapping?
 #
@@ -84,14 +84,12 @@ ifneq ($(request_header_translation),)
   endif
 endif
 
-external_module_map ::=
-ifneq ($(CXX_EXTERNAL_MODMAP),)
-  external_module_map ::= $(wildcard $(CXX_EXTERNAL_MODMAP))
-  ifneq ($(external_module_map),)
+ext_modmap_list ::=
+ifneq ($(strip $(CXX_EXT_MODMAP_LIST)),)
+  ext_modmap_list ::= $(wildcard $(CXX_EXT_MODMAP_LIST))
+  ifneq ($(ext_modmap_list),)
     user_mapping ::= 1
-    $(call info_i,Using external module cmi files in $(external_module_map))
-  else
-    $(warning $(yel)WARNING: External module map '$(CXX_EXTERNAL_MODMAP)' does not exist! (CXX_EXTERNAL_MODMAP)$(res))
+    $(call info_i,Using external module mapping files: $(ext_modmap_list).)
   endif
 endif
 

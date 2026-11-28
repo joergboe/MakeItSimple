@@ -37,7 +37,7 @@ $(if $(build-configuration),,$(error $(red)ERROR: build-configuration.mk not inc
 
 header_unit_target ::=
 ifneq ($(request_header_translation),)
-  header_unit_target ::= $(build_p)module-map-h.txt
+  header_unit_target ::= $(build_p)header.m.dep
 endif
 .PHONY : $(header_unit_target)
 

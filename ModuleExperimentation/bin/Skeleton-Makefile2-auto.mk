@@ -2,11 +2,13 @@
 
 # Difference to Skeleton Makefile1-auto.mk:
 # * Makefile2-auto.mk reduces the number of rules required.
-#   The depfile substitutes all legacy header dependencies of the translation unit.
+#   The depfile substitutes all legacy header dependencies of the translation unit:
+#   The targets of the first rule are depfile and dbmfile. The object file depends
+#   on the depfile.
 #
 # --------------------------------------------------------------------------
 
-# Module to CMI file mapper function - expands to the cmi file name or nothing.
+# Module to CMI file mapper function for standard mapping - expands to the cmi file name.
 # Input: 1 - Module Name
 mmap = $(CXX_MODULE_CACHE)/$(subst :,-,$1).gcm
 

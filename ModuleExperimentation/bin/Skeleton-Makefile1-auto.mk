@@ -5,7 +5,9 @@
 #
 # * The dependency scan produces two dependency files for each translation unit: the depfile and the dbmfile.
 #
-# * The depfile (%.d.dep) contains the makefile rules without recipes as usual.
+# * The depfile (%.d.dep) contains the makefile rule without recipes as usual. The first rule describes
+#   the dependency of the targets from source file and included header files. Targets of that rule are
+#   object file, depfile and dbmfile.
 #
 # * The dbmfile (%.m.dep) contains information about provided module of the translation unit in
 #   CSV style and is based on structured dependency information (%.ddi).
@@ -40,7 +42,7 @@
 #
 # --------------------------------------------------------------------------
 
-# Module to CMI file mapper function - expands to the cmi file name or nothing.
+# Module to CMI file mapper function for standard mapping - expands to the cmi file name.
 # Input: 1 - Module Name
 mmap = $(CXX_MODULE_CACHE)/$(subst :,-,$1).gcm
 

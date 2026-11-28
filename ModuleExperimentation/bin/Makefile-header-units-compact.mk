@@ -21,13 +21,12 @@
 # Stage 4 translates the header units to header CMI files. The Dependency File ('%.dep') substitutes all header
 # dependencies of the CMI file.
 #
-# Stage 5 contributes the header module map to the module map of the main makefile.
-# The first line in header-map.modm is removed.
+# Stage 5 contributes the header module database to the the main makefile.
 #
 # Relative header file locations are considered relative to the current directory.
 #
 # Intermediate build artifacts are stored in directories 'build/system' and 'build/user'.
-# The files 'header-units-list', 'header-units-config', 'header-map.modm' and 'module-map-h.txt' are stored in
+# The files 'header-units-list', 'header-units-config', 'header-map.modm' and 'header.m.dep' are stored in
 # directory 'build'.
 
 # Getting the path of this makefile.
@@ -279,15 +278,15 @@ $(foreach line,$(CXX_KIND_UNIT_SRC_MOD_CMI_LIST),\
 $(call info_d,$(nl)cmifiles = '$(cmifiles)')
 
 
-# Stage 5: Make the final header part of module map to be used by the main script.
-$(build_p)module-map-h.txt : $(cmifiles) | $(build_ndot)
+# Stage 5: Make the header module database file to be used by the main script.
+$(build_p)header.m.dep : $(cmifiles) $(build_p)header-map.modm | $(build_ndot)
 	$(due_to)
-	cp $(verbose) '$(build_p)header-map.modm' '$@'
+	$(bin)map2make.sh -o '$@' -n CXX_UNIT_CMI_LIST $(build_p)header-map.modm
 	$(call echo_i,Header Units translation complete.)
 	$(spacer)
 
 .PHONY : all_
-all_ : $(build_p)module-map-h.txt
+all_ : $(build_p)header.m.dep
 
 # The canned recipe 'cmi_file_deletion' deletes all directories in hcache.
 cmi_file_deletion = LIST=; for x in $(hcache_p)*; do if [[ -d "$${x}" ]]; then LIST+=" $${x}"; fi; done;\
@@ -297,7 +296,7 @@ cmi_file_deletion = LIST=; for x in $(hcache_p)*; do if [[ -d "$${x}" ]]; then L
 .PHONY : clean
 clean :
 	$(call echo_i,Clean header units ...)
-	$(RM) $(verbose) $(build_p)module-map-h.txt
+	$(RM) $(verbose) $(build_p)header.m.dep
 # Header cleanup deletes all sub directories of the header cache. In case of Simple Mapping and Common Cache,
 # module cmi files may be also affected. This should not be a problem since a header cleanup always implies a
 # module cleanup.

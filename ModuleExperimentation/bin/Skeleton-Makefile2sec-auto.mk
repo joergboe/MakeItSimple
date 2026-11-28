@@ -7,7 +7,7 @@
 #
 # --------------------------------------------------------------------------
 
-# Module to CMI file mapper function - expands to the cmi file name or nothing.
+# Module to CMI file mapper function for standard mapping - expands to the cmi file name.
 # Input: 1 - Module Name
 mmap = $(CXX_MODULE_CACHE)/$(subst :,-,$1).gcm
 

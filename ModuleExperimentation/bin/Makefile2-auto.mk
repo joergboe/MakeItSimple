@@ -14,26 +14,25 @@
 
 $(info **** $(if $(MAKE_RESTARTS),Restart # $(MAKE_RESTARTS),Start) in directory $(CURDIR))
 
+.PHONY : clean
+
+# Global settings...
 SHELL = /bin/bash
 .SHELLFLAGS ::= -ec
 
-# Getting path of this makefile.
-bin ::= $(dir $(lastword $(MAKEFILE_LIST)))
+# Defining some variables to hide special chars.
+define nl
 
-# Collecting all source files in current directory.
-sources ::= $(wildcard *.cpp)
-$(info sources = $(sources))
 
-# Module Cache Directory
+endef
+empty ::=
+space ::= $(empty) $(empty)
+
+TARGET ?= main
 CXX_MODULE_CACHE ?= gcm.cache
+CXXFLAGS ?= -std=c++20 -fmodules # -flang-info-include-translate -flang-info-module-cmi
 
-# Defining required compiler options.
-CXXFLAGS ?= -std=c++20 -fmodules
-
-# Macros to display information about the running recipe.
-due_to = @echo 'Run target $@ - Due to $?'
-
-# Module to CMI file mapper function - expands to the cmi file name or nothing.
+# Module to CMI file mapper function for standard mapping - expands to the cmi file name.
 # Input: 1 - Module Name
 mmap = $(CXX_MODULE_CACHE)/$(subst :,-,$1).gcm
 
@@ -46,9 +45,115 @@ else
   get_cmi_name = $(CXX_MODULE_CACHE)/$(2:.cpp=).gcm
 endif
 
-# The default target must be the first target.
-TARGET ?= main
-$(TARGET) :
+# Getting path of this makefile.
+bin ::= $(dir $(lastword $(MAKEFILE_LIST)))
+
+# This macro displays information about the running recipe.
+due_to = @echo 'Run target $@ - Due to $?'
+
+# Collecting all source files in current directory and determine derived variables.
+sources ::= $(wildcard *.cpp)
+$(info sources = $(sources))
+objects ::= $(sources:.cpp=.o)
+dbmfiles ::= $(sources:.cpp=.m.dep)
+depfiles ::= $(sources:.cpp=.d.dep)
+
+# The default target must be the first target: Linking all together.
+$(TARGET) : $(objects)
+	$(due_to)
+	$(CXX) -o '$(TARGET)' $(foreach o,$(objects),'$(o)') $(CXXFLAGS) $(CPPFLAGS) $(LDFLAGS) $(TARGET_ARCH)
+	@echo
+
+# Including the provided modules database in variable CXX_SRC_OBJ_MOD_IF_LIST.
+CXX_SRC_OBJ_MOD_IF_LIST ::= # Prefer simple variable flavor for the list with provided modules.
+include $(dbmfiles)
+
+# Do we use a non default module mapping?
+user_mapping ::= $(if $(subst gcm.cache,,$(CXX_MODULE_CACHE)),1,$(if $(CXX_SIMPLE_MAPPING),1))
+
+# We need a mapper file if we use a non default module mapping.
+mapper_opt ::= $(if $(user_mapping),-fmodule-mapper=module-map.modm)
+
+# We add the mapper file to the prerequisites of object file rules. When the mapper file
+# has substantial changes, all object files and CMI files must be re build.
+# As an improvement we may use individual mapper files for each object file.
+mapper_dep ::= $(if $(user_mapping),module-map.modm)
+
+# Variable modul_rule_template expands to the grouped target rule for module units including recipe.
+# Using the following local variables as input.
+#    src - source file name
+#    obj - object name
+#    dep - depfile name
+#    cmi - cmi file name
+ifeq ($(CXX_SIMPLE_MAPPING),)
+  define modul_rule_template
+  $(info generate module rule $(obj) $(cmi) &: $(src) $(dep) $(mapper_dep))
+
+  $$(obj) $$(cmi) : my_obj ::= $$(obj)
+  $$(obj) $$(cmi) &: $$(src) $$(dep) $$(mapper_dep)
+	$$(due_to)
+	$$(CXX) -o '$$(my_obj)' '$$<' -c $$(mapper_opt) $$(CXXFLAGS) $$(CPPFLAGS) $$(TARGET_ARCH)
+	@echo
+  endef
+else
+  modul_rule_template = # Rules for module units are provided as 'Pattern Rule'.
+endif
+
+# Generating rules for module sources, module variables and module map and check for duplicate module.
+# Provided local variables:
+#    src - source file name
+#    obj - object name
+#    mod - the module name
+#    is_if - is interface (0/1)
+#    modi - internal module name (colon is replaced with dash)
+#    cmi  - cmi name
+#    dep - depfile name
+modsources ::= # Ensure the simply expanded variable flavor for the output variables.
+nomodsources ::=
+nomodobjects ::=
+modulemap ::=
+$(foreach line,$(CXX_SRC_OBJ_MOD_IF_LIST),\
+  $(let src obj mod is_if,$(subst ;, ,$(line)),\
+    $(if $(subst -,,$(mod)),\
+      $(let modi cmi dep,$(subst :,-,$(mod)) $(call get_cmi_name,$(mod),$(src)) $(src:.cpp=.d.dep),\
+        $(if $(CXX_MOD_$(modi)_CMI),\
+          $(warning Duplicate module $(mod) in source unit $(src))\
+        )\
+        $(info CXX_MOD_$(modi)_CMI ::= $(cmi))\
+        $(eval CXX_MOD_$$(modi)_CMI ::= $$(cmi))\
+        $(eval modsources += $$(src))\
+        $(eval modulemap += $$(mod);$$(cmi))\
+        $(eval $(modul_rule_template))\
+      )\
+    ,\
+      $(eval nomodsources += $$(src))\
+      $(eval nomodobjects += $$(obj))\
+    )\
+  )\
+)
+# NOTE: Generate only a warning, rather than an error, if modules appear more than once.
+# Otherwise, the build process could get stuck.
+$(info modsources = $(modsources))
+$(info nomodsources = $(nomodsources))
+
+# Generate 'Pattern Rules' for for module units if Simple Mapping is activated.
+ifneq ($(CXX_SIMPLE_MAPPING),)
+  %.o $(CXX_MODULE_CACHE)/%.gcm : %.cpp %.d.dep $(mapper_dep)
+	$(due_to)
+	$(CXX) -o '$(<:.cpp=.o)' '$<' -c $(mapper_opt) $(CXXFLAGS) $(CPPFLAGS) $(TARGET_ARCH)
+	@echo
+endif
+
+# Generating 'Static Pattern Rules' for non module units.
+$(nomodobjects) : %.o : %.cpp %.d.dep $(mapper_dep)
+	$(due_to)
+	$(CXX) -o '$@' '$<' -c $(mapper_opt) $(CXXFLAGS) $(CPPFLAGS) $(TARGET_ARCH)
+	@echo
+
+# Including the the header dependency rules and the module dependency rules after definition of
+# all CXX_MOD_module_CMI variables.
+# The rules may require the 'mmap' function.
+include $(depfiles)
 
 # The rule for the dependency scan generates depfiles and dbmfiles.
 %.d.dep %.m.dep : %.cpp
@@ -61,119 +166,7 @@ else
 endif
 	@echo
 
-# Including the provided modules database: CXX_SRC_OBJ_MOD_IF_LIST
-dbmfiles ::= $(sources:.cpp=.m.dep)
-CXX_SRC_OBJ_MOD_IF_LIST ::= # Prefer simple variable flavor for the list with provided modules.
-include $(dbmfiles)
-
-# Do we use a non default module mapping?
-user_mapping = $(if $(subst gcm.cache,,$(CXX_MODULE_CACHE)),1,$(if $(CXX_SIMPLE_MAPPING),1))
-
-# mapper option
-mapper_opt = $(if $(user_mapping),-fmodule-mapper=module-map.modm)
-# The content of the module map depends on the configuration of the build and does not change for one
-# configuration. So the module map is not a dependency for object files and cmi files.
-
-# Variable modul_rule_template expands to the grouped target rule for module units including recipe.
-# Using the following local variables as input.
-#    src - source file name
-#    obj - object name
-#    dep - depfile name
-#    cmi - cmi file name
-ifeq ($(CXX_SIMPLE_MAPPING),)
-  define modul_rule_template
-  $(info generate module rule $(obj) $(cmi) &: $(src) $(dep))
-
-  $$(obj) $$(cmi) : my_obj ::= $$(obj)
-  $$(obj) $$(cmi) &: $$(src) $$(dep)
-	$$(due_to)
-	$$(CXX) -o '$$(my_obj)' '$$<' -c $$(mapper_opt) $$(CXXFLAGS) $$(CPPFLAGS) $$(TARGET_ARCH)
-	@echo
-  endef
-else
-  modul_rule_template = # Rules for module units are provided as 'Pattern Rule'.
-endif
-
-# TODO: Generate variables and modulemap for imported cmi files.
-# TODO: Check missing module requirements.
-
-# Generating rules for module sources, module variables and module map and check for duplicate module.
-# Provided local variables:
-#    src - source file name
-#    mod - the module name
-#    is_if - is interface (0/1)
-#    modi - internal module name (colon is replaced with dash)
-#    cmi  - cmi name
-#    obj - object name
-#    dep - depfile name
-modsources ::= # Ensure the simply expanded variable flavor for the output variables.
-nomodsources ::=
-modulemap ::=
-$(foreach line,$(CXX_SRC_OBJ_MOD_IF_LIST),\
-  $(let src obj mod is_if,$(subst ;, ,$(line)),\
-    $(if $(subst -,,$(mod)),\
-      $(let modi cmi dep,$(subst :,-,$(mod)) $(call get_cmi_name,$(mod),$(src)) $(src:.cpp=.d.dep),\
-        $(if $(CXX_MOD_$(modi)_CMI),\
-          $(error Duplicate module $(mod) in source unit $(src))\
-        )\
-        $(info CXX_MOD_$(modi)_CMI ::= $(cmi))\
-        $(eval CXX_MOD_$$(modi)_CMI ::= $$(cmi))\
-        $(eval modsources += $$(src))\
-        $(eval modulemap += $$(mod);$$(cmi))\
-        $(eval $(modul_rule_template))\
-      )\
-    ,\
-      $(eval nomodsources += $$(src))\
-    )\
-  )\
-)
-# TODO: Check 'keep going' in duplicate modules check.
-$(info nomodsources = $(nomodsources))
-$(info )
-
-# Defining some variables to hide spacial chars.
-define nl
-
-
-endef
-empty ::=
-space ::= $(empty) $(empty)
-
-# Writing the module-map.
-# NOTE: Trailing spaces are significant in module map format.
-modulemap_subst ::= $(subst ;, ,$(subst $(space),$(nl),$(modulemap)))
-$(file > module-map.modm,$(modulemap_subst))
-
-# Including all depfiles after definition of all CXX_MOD_module_CMI variables.
-# The depfiles require the 'mmap' function also.
-depfiles ::= $(sources:.cpp=.d.dep)
-include $(depfiles)
-
-# Generating 'Static Pattern Rules' for non module units.
-nomodobjects ::= $(nomodsources:.cpp=.o)
-$(nomodobjects) : %.o : %.cpp %.d.dep
-	$(due_to)
-	$(CXX) -o '$@' '$<' -c $(mapper_opt) $(CXXFLAGS) $(CPPFLAGS) $(TARGET_ARCH)
-	@echo
-
-# Generate 'Pattern Rules' for for module units if Simple Mapping is activated.
-ifneq ($(CXX_SIMPLE_MAPPING),)
-  %.o $(CXX_MODULE_CACHE)/%.gcm :: %.cpp %.d.dep
-	$(due_to)
-	$(CXX) -o '$(<:.cpp=.o)' '$<' -c $(mapper_opt) $(CXXFLAGS) $(CPPFLAGS) $(TARGET_ARCH)
-	@echo
-endif
-# TODO: Is double colon rule appropriate?
-
-# Finally link all together.
-objects ::= $(sources:.cpp=.o)
-$(TARGET) : $(objects)
-	$(due_to)
-	$(CXX) -o '$(TARGET)' $(foreach o,$(objects),'$(o)') $(CXXFLAGS) $(CPPFLAGS) $(LDFLAGS) $(TARGET_ARCH)
-	@echo
-
 # Cleanup rule:
-.PHONY : clean
 clean :
 	rm -fv '$(TARGET)'
 	rm -fv *.o
@@ -183,3 +176,20 @@ clean :
 	rm -fv *.ddi
 	rm -fv module-map.modm
 	rm -rfv '$(CXX_MODULE_CACHE)'
+
+# Writing the module-map only if the content has changed.
+# NOTE: Trailing spaces are significant in GCC module map format.
+modulemap_subst = $(subst ;, ,$(subst $(space),$(nl),$(modulemap)))
+# The empty $root statement in the first line helps to distinguish empty module maps
+# from non existing module map file.
+modulemap_new ::= $$root$(nl)$(modulemap_subst)
+modulemap_old ::= $(file < module-map.modm)
+ifneq ($(modulemap_new),$(modulemap_old))
+  $(info Writing module-map.modm!)
+  $(file > module-map.modm,$(modulemap_new))
+else
+  $(info No changes in module-map.modm.)
+endif
+# TODO: Generate variables and modulemap for imported cmi files.
+
+$(info **** End reading makefile.$(nl))

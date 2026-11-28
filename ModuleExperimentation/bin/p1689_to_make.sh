@@ -29,8 +29,9 @@ myhelp() {
 	        -m <mdbfile>   : The output file for the module dependency information in make format. If this
 	                         option has an empty value or is not specified, the content is appended to 'depfile'.
 	        -f             : Add the 'cmitarget to target list in the first rule in 'depfile' if the Translation
-	                         Unit provides a module.
+	                         Unit provides a module. (Makefile1-auto.mk)
 	        -s             : Append a Module Dependency Rule to 'depfile' if the Translation Unit requires modules.
+	                         (Makefile1-auto.mk, Makefile2-auto.mk, Makefile2sec-auto.mk)
 	        -c <cmittempl> : The CMI-Target Template. If Module Substitution String is non empty, the Module
 	                         Substitution String is replaced by the Provided Module. (Default: \$(call mmap,mod))
 	        -u             : Substitute the string 'mod' in CMI-Target Template with the Provided Module.
@@ -38,6 +39,7 @@ myhelp() {
 	                         of the required module. Colon in module name is replaced by a dash.
 	                         (Default: \$(CXX_MOD_mod_CMI))
 	        -p             : Append the module dependencies in 'mdbfile' (CXX_SRC_OBJ_MOD_IF_REQ_LIST)
+	                         (Makefile3-auto.mk)
 	        -y             : Prepare prerequisites in rules for Secondary Expansion.
 
 	1) The script scans the Structured Module Dependency Information of a Translation Unit in 'input'
