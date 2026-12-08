@@ -72,7 +72,7 @@ include $(dbmfiles)
 #    cmi - cmi file name
 ifeq ($(CXX_SIMPLE_MAPPING),)
   define modul_rule_template
-  $(obj) $(cmi) &: $(src)
+  $(obj) $(cmi) &: $(src) module-map.modm
 	g++ -o $(obj) $< -c -fmodule-mapper=module-map.modm ...
   endef
 else
@@ -102,28 +102,30 @@ $(foreach line,$(CXX_SRC_OBJ_MOD_IF_LIST),\
   )\
 )
 
-# Writing the module-map.
-$(file > module-map.modm,...)
+# Generate 'Pattern Rules' for for module units if Simple Mapping is activated.
+ifneq ($(CXX_SIMPLE_MAPPING),)
+%.o modulecache/%.gcm :: %.cpp module-map.modm
+	g++ -o $(<:.cpp=.o) $< -c -fmodule-mapper=module-map.modm ...
+endif
+
+# Generating 'Static Pattern Rules' for non module units.
+nomodobjects = $(nomodsources:.cpp=.o)
+$(nomodobjects) : %.o : %.cpp module-map.modm
+	g++ -o $@ $< -c -fmodule-mapper=module-map.modm ...
 
 # Including all depfiles after definition of all CXX_MOD_module_CMI variables.
 # The depfiles require the 'mmap' function also.
 depfiles ::= $(sources:.cpp=.d.dep)
 include $(depfiles)
 
-# Generating 'Static Pattern Rules' for non module units.
-nomodobjects = $(nomodsources:.cpp=.o)
-$(nomodobjects) : %.o : %.cpp
-	g++ -o $@ $< -c -fmodule-mapper=module-map.modm ...
-
-# Generate 'Pattern Rules' for for module units if Simple Mapping is activated.
-ifneq ($(CXX_SIMPLE_MAPPING),)
-%.o modulecache/%.gcm :: %.cpp
-	g++ -o $(<:.cpp=.o) $< -c -fmodule-mapper=module-map.modm ...
-endif
-
 # Finally link all together.
 $(TARGET) : $(objects)
 	g++ -o $(TARGET) $^ ...
+
+# Writing the module-map if the content has changed.
+ifneq ...
+  $(file > module-map.modm,...)
+endif
 
 # --------------------------------------------------------------------------
 
@@ -132,13 +134,13 @@ $(TARGET) : $(objects)
 # (1) The first rule lists the non module prerequisites, source file, header includes.
 # (2) The second rule lists the required module interfaces if any.
 
-# Module Units:
+# Module units:
 # (1)
 $(call mmap,module_provided) src.o src.d.dep src.m.dep: src.cpp header.h ...
 # (2) If the unit requires other module units, the second rule is present.
 $(call mmap,module_provided) src.o : $(CXX_MOD_module_required_CMI) ...
 
-# Non Module Units:
+# Non-module units:
 # (1)
 src.o src.d.dep src.m.dep: src.cpp header.h ...
 # (2) If the unit requires other module units, the second rule is present.
@@ -149,8 +151,8 @@ src.o : $(CXX_MOD_module_required_CMI) ...
 # The CXX_SRC_OBJ_MOD_IF_LIST lists:
 #    source;object;module-provided;is-interface
 
-# Module Units:
+# Module units:
 CXX_SRC_OBJ_MOD_IF_LIST += src.cpp;src.o;module;1
 
-# Non Module Units:
+# Non-module units:
 CXX_SRC_OBJ_MOD_IF_LIST += src.cpp;src.o;-;0

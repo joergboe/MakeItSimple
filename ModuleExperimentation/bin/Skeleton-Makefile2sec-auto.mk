@@ -42,7 +42,7 @@ include $(depfiles)
 #    cmi - cmi file name
 ifeq ($(CXX_SIMPLE_MAPPING),)
   define modul_rule_template
-  $(obj) $(cmi) &: $(src) $(dep)
+  $(obj) $(cmi) &: $(src) $(dep) module-map.modm
 	g++ -o $(obj) $< -c -fmodule-mapper=module-map.modm ...
   endef
 else
@@ -73,23 +73,25 @@ $(foreach line,$(CXX_SRC_OBJ_MOD_IF_LIST),\
   )\
 )
 
-# Writing the module-map.
-$(file > module-map.modm,...)
+# Generate 'Pattern Rules' for for module units if Simple Mapping is activated.
+ifneq ($(CXX_SIMPLE_MAPPING),)
+%.o modulecache/%.gcm :: %.cpp %.dep module-map.modm
+	g++ -o $(<:.cpp=.o) $< -c -fmodule-mapper=module-map.modm ...
+endif
 
 # Generating 'Static Pattern Rules' for non module units.
 nomodobjects = $(nomodsources:.cpp=.o)
-$(nomodobjects) : %.o : %.cpp %.dep
+$(nomodobjects) : %.o : %.cpp %.dep module-map.modm
 	g++ -o $@ $< -c -fmodule-mapper=module-map.modm ...
-
-# Generate 'Pattern Rules' for for module units if Simple Mapping is activated.
-ifneq ($(CXX_SIMPLE_MAPPING),)
-%.o modulecache/%.gcm :: %.cpp %.dep
-	g++ -o $(<:.cpp=.o) $< -c -fmodule-mapper=module-map.modm ...
-endif
 
 # Finally link all together.
 $(TARGET) : $(objects)
 	g++ -o $(TARGET) $^ ...
+
+# Writing the module-map if the content has changed.
+ifneq ...
+  $(file > module-map.modm,...)
+endif
 
 # --------------------------------------------------------------------------
 
@@ -102,7 +104,7 @@ $(TARGET) : $(objects)
 # (2) The second rule lists the required module interfaces if any.
 # (3) A variable contains the information about provided module.
 
-# Module Units
+# Module units
 # (1)
 src.dep : src.cpp header.h ...
 # (2) If the unit requires other module units, the second rule is present.
@@ -110,7 +112,7 @@ $(call mmap,module_provided) src.o : $(CXX_MOD_module_required_CMI) ...
 # (3)
 CXX_SRC_OBJ_MOD_IF_LIST += src.cpp;src.o;module;1
 
-# Non Module Units
+# Non-module units
 # (1)
 src.dep : src.cpp header.h ...
 # (2) If the unit requires other module units, the second rule is present.

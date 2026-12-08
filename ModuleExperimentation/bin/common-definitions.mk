@@ -1,38 +1,71 @@
 # Common function and variable definitions
 #
-# required variable: bin, silent
+# required variable: bin, silent, single_make_options
 #
-# provided color variables:
-# red, yel, res
+# provided colored functiond:
+# warning_col, error_col
 #
 # provided generic variables:
 # nl, empty, tab, space
 #
 # provided control variables:
-# verbose, keep_going
+# verbose, not_silent, keep_going
 #
 # provided macros for recipes:
-# spacer, echo_i, echo_d, ec
-#
-# provided functions for printouts:
-# info_i, info_d
+# spacer, echo_i, ec
 #
 # provided generic functions:
 # neq
 #
 # provided path manipulation functions:
-# resolve_path, prefix_dir, suffix_dir, cat_dir, all_dirs
+# rel_path, prefix_dir, suffix_dir, cat_dir, all_dirs
 #
 # provided command variables:
 # SHELL, .SHELLFLAGS, RMDIR, MKDIR, RM
 #
 
+not_silent ::= $(if $(silent),,1)
+
+# The output is verbose (debug level) if not silent and variable VERBOSE is non-empty.
+verbose =
+ifneq ($(strip $(VERBOSE)),)
+  verbose = $(if $(not_silent),-v)
+endif
+
+ifndef MAKE_RESTARTS
+  not_silent_st ::= $(not_silent)
+  verbose_st ::= $(verbose)
+  not_silent_rst ::=
+  verbose_rst ::=
+else
+  not_silent_st ::=
+  verbose_st ::=
+  not_silent_rst ::= $(not_silent)
+  verbose_rst ::= $(verbose)
+endif
+
+$(if $(verbose),$(info Reading $(bin)common-definitions.mk))
+
+# Global settings...
 SHELL = /bin/bash
-.SHELLFLAGS ::= -ec
+.SHELLFLAGS ::= -ec -O nullglob
 RMDIR = rm -rf
 MKDIR = mkdir
 RM = rm -f
+# Removing all the built-in pattern rules.
+MAKEFLAGS += -r
 
+# Defining some variables to hide special chars.
+define nl
+
+
+endef
+empty =
+tab ::= $(empty)	$(empty)
+space ::= $(empty) $(empty)
+comma = ,
+
+# More globally used variables...
 red =
 yel =
 res =
@@ -42,63 +75,35 @@ ifneq ($(MAKE_TERMERR),)
   res = [0m
 endif
 
+# Colored warning an error:
+warning_col = $(warning $(yel)WARNING: $1$(res))
+error_col = $(error $(red)ERROR: $1$(res))
+
 # Checking GNU make version.
 min_make_version = 4.4.1
 ifeq ($(origin MAKE_VERSION),undefined)
-  $(warning $(yel)WARNING: This is not GNU Make.$(res))
+  $(call warning_col,This is not GNU Make.)
 else ifneq ($(min_make_version),$(firstword $(sort $(MAKE_VERSION) $(min_make_version))))
-  $(warning $(yel)WARNING: Required make version is $(min_make_version) or higher but version is $(MAKE_VERSION).$(res))
+  $(call warning_col,Required make version is $(min_make_version) or higher but version is $(MAKE_VERSION).)
 endif
 
-define nl
-
-
-endef
-empty =
-tab ::= $(empty)	$(empty)
-space ::= $(empty) $(empty)
-
-# Check whether we need to be quiet.
-single_make_options ::= $(firstword -$(MAKEFLAGS))
-silent ::=$(findstring s,$(single_make_options))
-
-# The output is verbose (debug level) if not -s and variable VERBOSE is not null.
-verbose =
-ifeq ($(silent),)
-  ifneq ($(strip $(VERBOSE)),)
-    verbose = -v
-  endif
-endif
-
-# info_i - print info level information.
-# usage: $(call info_i,message)
-info_i = $(info $1)
-
-# info_d - print debug level information.
-# usage: $(call info_d,message)
-info_d = $(info $1)
-
-# spacer - print a newline in recipes
+# spacer - Print a newline in recipes.
 spacer = @echo
 
-# echo_i - print in recipes
+# echo_i - Print info level information in recipes.
 echo_i = @echo '$1'
 
-# ec - control the echo in recipes
+# ec - Control the echo in recipes. Enable echo in verbose mode.
 ec =
 
-# Adjustment of the display macros.
+# Adjustment of the display macros depending on the verbosity.
 ifeq ($(verbose),)
-  info_d =
   ec = @
 endif
 ifneq ($(silent),)
-  info_i =
   echo_i =
   spacer =
 endif
-
-$(call info_d,Reading $(bin)common-definitions.mk)
 
 # Macros to display information about the running recipe.
 ifeq ($(silent),)
@@ -109,21 +114,24 @@ else
   run_tgt =
 endif
 
-# determine variable keep_going
+# Determine variable keep_going.
 keep_going =
 ifeq (k,$(findstring k,$(single_make_options)))
   keep_going = 1
 endif
 
-# neq - The function expand to non-empty string if param1 and param2 are not equal or to the empty string otherwise.
+# neq - The function expands to non-empty string if param1 and param2 are not equal or to the empty string otherwise.
 # call neq,param1,param2
 neq = $(or $(subst $2,,$1),$(subst $1,,$2))
 
-# resolve_path - return the list of resolved paths
-# The returned paths are relative to CURDIR.
-# usage: $(call resolved,file-list,option,error-message)
-resolve_path = $(shell realpath $2 --relative-to=$(CURDIR) $1)$\
-  $(if $(subst 0,,$(.SHELLSTATUS)),$(error $(red)ERROR: realpath returns failure '$(.SHELLSTATUS)' - $3 $1$(res)))
+# rel_path - The function expands to a canonical relative path.
+# Parameters:
+# 1 - Base directory
+# 2 - Must exist
+# 3 - File list
+# 4 - Error message
+rel_path = $(shell realpath --relative-to='$1' $(if $2,-e,-m) $(foreach x,$3,'$x'))$\
+  $(if $(subst 0,,$(.SHELLSTATUS)),$(error $(red)ERROR: realpath returns failure '$(.SHELLSTATUS)' - $4 $3$(res)))
 
 # prefix_dir - The function returns the empty string if input is dot and returns dir/ otherwise.
 # usage: $(call prefix_dir,dir)
@@ -150,5 +158,8 @@ all_dirs = $(let dd,$(dir $1),$\
     $(dd) $(call all_dirs,$(patsubst %/,%,$(dd)))$\
   )$\
 )
+
+# sq - Apply single quotes to the elements of a list.
+sq = $(foreach x,$1,'$x')
 
 common-definitions = 1

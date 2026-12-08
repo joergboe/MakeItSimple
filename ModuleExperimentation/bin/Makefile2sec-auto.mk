@@ -102,12 +102,13 @@ mapper_dep ::= $(if $(user_mapping),module-map.modm)
 #    obj - object name
 #    dep - depfile name
 #    cmi - cmi file name
+# These local variables are not valid during secondary expansion.
 ifeq ($(CXX_SIMPLE_MAPPING),)
   define modul_rule_template
   $(info generate module rule $(obj) $(cmi) &: $(src) $(dep) $(mapper_dep))
 
   $$(obj) $$(cmi) : my_obj ::= $$(obj)
-  $$(obj) $$(cmi) &: $$(subst $$$$,$$$$$$$$,$$(src) $$(dep) $$(mapper_dep))
+  $$(obj) $$(cmi) &: $$(subst $$$$,$$$$$$$$,$$(src) $$(dep)) $$$$(mapper_dep)
 	$$(due_to)
 	$$(CXX) -o '$$(my_obj)' '$$<' -c $$(mapper_opt) $$(CXXFLAGS) $$(CPPFLAGS) $$(TARGET_ARCH)
 	@echo

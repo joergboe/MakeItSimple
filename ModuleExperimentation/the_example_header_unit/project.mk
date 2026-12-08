@@ -4,9 +4,10 @@ CXX_SYSTEM_HEADER_UNITS = cstdio cstddef iostream
 #CXX_SYSTEM_HEADER_UNITS += bits/stdc++.h
 CXX_USER_HEADER_UNITS = header2.h
 
+CPPFLAGS = -iquote incl
 CXXFLAGS = -std=c++20 -fmodules
 
-#BUILDDIR = .
+#BUILDDIR = build
 CXX_MODULE_CACHE = gcm.cache
 CXX_HEADER_CACHE = gcm.cache
 #CXX_SIMPLE_MAPPING = 1

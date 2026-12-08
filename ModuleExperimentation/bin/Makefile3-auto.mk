@@ -139,6 +139,7 @@ endif
 # input: src, obj, dep, reqs
 define no_modul_rule_fragment
 $(info generate no module rule $(obj) : $(src) $(dep) $(mapper_dep) $(reqs2cmi))
+
 $$(obj) : my_map_option ::= $$(if $$(reqs),$$(mapper_opt))
 $$(obj) : $$(src) $$(dep) $$(mapper_dep) $$(reqs2cmi)
 endef
@@ -170,14 +171,14 @@ $(foreach line,$(CXX_SRC_OBJ_MOD_IF_REQ_LIST),\
 
 # Providing the recipe for for module units if Simple Mapping is activated.
 ifneq ($(CXX_SIMPLE_MAPPING),)
-  %.o $(CXX_MODULE_CACHE)/%.gcm : %.cpp %.dep
+  %.o $(CXX_MODULE_CACHE)/%.gcm : %.cpp
 	$(due_to)
 	$(CXX) -o '$(<:.cpp=.o)' '$<' -c $(mapper_opt) $(CXXFLAGS) $(CPPFLAGS) $(TARGET_ARCH)
 	@echo
 endif
 
 # Providing the recipe for non module units.
-$(nomodobjects) : %.o : %.cpp %.dep
+$(nomodobjects) : %.o : %.cpp
 	$(due_to)
 	$(CXX) -o '$@' '$<' -c $(my_map_option) $(CXXFLAGS) $(CPPFLAGS) $(TARGET_ARCH)
 	@echo

@@ -95,7 +95,7 @@ myhelp() {
 }
 
 bin="${0%/*}"
-source -p "${bin}" header-common-definitions.sh
+source -p "${bin}" utils.sh
 
 verbose=
 root_line=
@@ -104,8 +104,8 @@ while getopts 'hvr' arg; do
 		h) myhelp; exit 0;;
 		v) verbose=1;;
 		r) root_line=1;;
-		\?) echo "$usage"; exit 2;;
-		*) errexit "Failure in option processing" 1
+		\?) error "Illegal option or missing argument !" 2 "$usage";;
+		*) error "Failure in option processing" 1
 	esac
 done
 readonly verbose
@@ -113,7 +113,7 @@ readonly verbose
 [[ ${OPTIND} -gt 1 ]] && shift $((OPTIND-1))
 
 if [[ $# -lt 8 ]]; then
-	errexit "At least 8 position parameters required $# given!" 2
+	error "At least 8 position parameters required $# given!" 2 "${usage}"
 fi
 
 readonly mapper_out="$1" depfile_out="$2" project_dir="$3"
@@ -134,18 +134,18 @@ fi
 
 for x in mapper_out depfile_out depfile_suffix cmi_suffix build_dir_sys build_dir_user; do
 	if [[ -z ${!x} ]]; then
-		errexit "Parameter $x must not be empty!" 2
+		error "Parameter $x must not be empty!" 2 "${usage}"
 	fi
 done
 
 for x in project_dir build_dir_sys build_dir_user cache_dir; do
 	if [[ ${!x} = */ ]]; then
-		errexit "${x} must not end with /!" 2
+		error "${x} must not end with /!" 2 "${usage}"
 	fi
 done
 
 if [[ ${project_dir} != /* ]]; then
-	errexit "project_dir '${project_dir}' must be an absolute path"
+	warning "project_dir '${project_dir}' must be an absolute path"
 fi
 
 if [[ ${cache_dir} = '.' ]]; then
@@ -155,7 +155,7 @@ readonly cache_dir
 
 for x in build_dir_sys build_dir_user; do
 	if [[ ${!x} = .* ]]; then
-		errexit "${x} must not contain the dot directory!" 2
+		error "${x} must not contain the dot directory!" 2 "${usage}"
 	fi
 done
 
@@ -175,7 +175,7 @@ if [ -n "${verbose}" ]; then
 fi
 
 if [ "${build_dir_sys_p}" = "${build_dir_user_p}" ]; then
-	errexit "build_dir_sys and build_dir_user must denote different directories!" 2
+	error "build_dir_sys and build_dir_user must denote different directories!" 2 "${usage}"
 fi
 
 # Prepare the output file. Ensure at least an empty output file
@@ -194,25 +194,25 @@ fi
 for ((findex=1; findex<=$#; findex++)); do
 	inp="${!findex}"
 	[ -z "${verbose}" ] || echo "scanning #${findex} '${inp}'"
-	[[ -r "${inp}" ]] || errexit "file '${inp} is not readable!" 2
+	[[ -r "${inp}" ]] || error "file '${inp} is not readable!" 2 "${usage}"
 
 	# Reading the complete first rule.
 	get_prerequisites "${inp}"
 
 	# Get the first word from prerequisites.
-	scan_prerequisites "${prerequisites}" stop
+	scan_prerequisites "${get_prerequisites_result}" stop
 
 	src=
-	if [[ ${#prereq_list[*]} -ne 1 ]]; then
-		error "No valid rule found in '${inp}'!"
+	if [[ ${#scan_prerequisites_result[*]} -ne 1 ]]; then
+		warning "No valid rule found in '${inp}'!"
 		break
 	else
-		src="${prereq_list[0]}"
+		src="${scan_prerequisites_result[0]}"
 	fi
 	[ -z "${verbose}" ] || echo "src='${src}'"
 
 	if [[ -z ${src} ]]; then
-		error "No valid rule found in '${inp}'!"
+		warning "No valid rule found in '${inp}'!"
 		break
 	fi
 
@@ -255,20 +255,26 @@ for ((findex=1; findex<=$#; findex++)); do
 		kind=user
 		tmp="${inp#"${build_dir_user_p}"}"
 	else
-		errexit "Input file '${inp}' must be either in system build dir '${build_dir_sys_p}' or user build dir '${build_dir_user_p}'!" 2
+		error "Input file '${inp}' must be either in system build dir '${build_dir_sys_p}' or user build dir '${build_dir_user_p}'!" \
+		2 "${usage}"
 	fi
 	unit="${tmp%"${depfile_suffix}"}"
 
 	escape_for_assign "${kind};${unit};${src};${logname};${cmi}"
 
 	# Write variable CXX_UNIT_SRC_MOD_CMI_KIND_LIST
-	the_var="CXX_KIND_UNIT_SRC_MOD_CMI_LIST += ${result}"
+	the_var="CXX_KIND_UNIT_SRC_MOD_CMI_LIST += ${escape_for_assign_result}"
 	echo "${the_var}" >> "${depfile_out}"
 done
 [ -z "${verbose}" ] || declare -p src_cmi
 
 # Write the mapper file.
-echo -n "${mapper}" > "${mapper_out}"
+echo -n "${mapper}" > "${mapper_out}~"
+if diff "${mapper_out}~" "${mapper_out}" &> /dev/null; then
+	rm "${mapper_out}~"
+else
+	mv "${mapper_out}~" "${mapper_out}"
+fi
 
 [ -z "${verbose}" ] || echo "Done ${depfile_out}"
 exit 0

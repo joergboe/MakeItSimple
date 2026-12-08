@@ -28,6 +28,7 @@ myhelp() {
 	    Options:
 	        -h        : Help
 	        -v        : Verbose
+	        -p        : Write a phony rule for the first prerequisite.
 
 	1) The scrip reads the mapping file mapper-in. The first line may contain the \$root definition or not.
 
@@ -49,22 +50,27 @@ myhelp() {
 }
 
 bin="${0%/*}"
-source -p "${bin}" header-common-definitions.sh
+source -p "${bin}" utils.sh
 
 verbose=
-while getopts 'hv' arg; do
+phony=
+while getopts 'hvp' arg; do
 	case ${arg} in
 		h) myhelp; exit 0;;
 		v) verbose=1;;
-		\? | *) echo "$usage"; exit 2;;
+		p) phony=1;;
+		\?) error "Illegal option or missing argument !" 2 "$usage";;
+		*) error "Failure in option processing" 1
 	esac
 done
-readonly verbose
+readonly verbose phony
+
+[ -z "${verbose}" ] || echo "Option phony='${phony}'"
 
 [[ ${OPTIND} -gt 1 ]] && shift $((OPTIND-1))
 
 if [[ $# -lt 4 ]]; then
-	errexit "At least 4 position parameters required $# given!" 2
+	error "At least 4 position parameters required $# given!" 2 "$usage"
 fi
 
 readonly mapper_in="$1" depfile_in="$2" project_dir="$3" depfile_out="$4"
@@ -80,23 +86,23 @@ fi
 
 for x in mapper_in depfile_in project_dir depfile_out; do
 	if [[ -z ${!x} ]]; then
-		errexit "Parameter $x must not be empty!" 2
+		error "Parameter $x must not be empty!" 2 "$usage"
 	fi
 done
 
 if [[ ${project_dir} = */ ]]; then
-		errexit "${project_dir} must not end with /!" 2
+		error "${project_dir} must not end with /!" 2 "$usage"
 	fi
 
 if [[ ${project_dir} != /* ]]; then
-	errexit "project_dir '${project_dir}' must be an absolute path"
+	error "project_dir '${project_dir}' must be an absolute path" 2 "$usage"
 fi
 
 # The database over all header files to translate.
 # Key is the source/header file; Value is the cmi file to generate.
 declare -A src_cmi=() # The database [src]->cmi
 
-[[ -r "${mapper_in}" ]] || errexit "file '${mapper_in}' is not readable!" 2
+[[ -r "${mapper_in}" ]] || error "file '${mapper_in}' is not readable!" 2 "$usage"
 [ -z "${verbose}" ] || echo "Scanning mapfile '${mapper_in}'"
 
 # Reading the mapper file.
@@ -119,7 +125,7 @@ while read -r -a arr; do
 		[ -z "${verbose}" ] || echo "No cache root found."
 	fi
 
-	[[ ${#arr[*]} -ne 2 ]] && error "Ignored line in mapfile '${arr[*]}'"
+	[[ ${#arr[*]} -ne 2 ]] && warning "Ignored line in mapfile '${arr[*]}'"
 	src="${arr[0]/#.\//}"
 	if [ -n "${root}" ]; then
 		cmi="${root}/${arr[1]}"
@@ -134,24 +140,22 @@ done < "${mapper_in}"
 # Scans the (header) dependencies of a header unit (the first rule). If a dependency exists in the
 # mapping database, a rule with the dependend cmi file is added.
 
-declare -a prerequisites_found=()
-
 [ -z "${verbose}" ] || echo "scanning2 '${depfile_in}'"
 
 # Reading the complete first rule.
 get_prerequisites "${depfile_in}"
 
 # Get the list of all from prerequisites. Using the the GNU make quoting scheme for white space.
-scan_prerequisites "${prerequisites}" ''
+scan_prerequisites "${get_prerequisites_result}" ''
 
-# If any of the header files in prereq_list is key in the list src_cmi a dependency rule is generated.
+# If any of the header files in scan_prerequisites_result is key in the list src_cmi a dependency rule is generated.
 # <my-cmi> : <dpendency-cmi1> <dpendency-cmi2>
 
 target=
-unset "prerequisites_found[*]"
+declare -a prerequisites_found=()
 
-for ((i=0;i<${#prereq_list[*]};i++)); do
-	preq="${prereq_list[i]}"
+for ((i=0;i<${#scan_prerequisites_result[*]};i++)); do
+	preq="${scan_prerequisites_result[i]}"
 	[ -z "${verbose}" ] || echo "Checking preq #$i '${preq}'"
 	set +o nounset
 	temp="${src_cmi["${preq}"]}"
@@ -194,7 +198,7 @@ done
 echo "# This is a generated file. Do not edit!" > "${depfile_out}"
 
 escape_for_rule "${target}" 1
-rule="${result} :"
+rule="${escape_for_rule_result} :"
 p_limit=$((${#prerequisites_found[*]} - 1))
 for ((i=0;i<=p_limit;i++)); do
 	space_follows=
@@ -202,7 +206,7 @@ for ((i=0;i<=p_limit;i++)); do
 		space_follows=1
 	fi
 	escape_for_rule "${prerequisites_found[i]}" "${space_follows}"
-	rule+=" ${result}"
+	rule+=" ${escape_for_rule_result}"
 done
 
 [ -z "${verbose}" ] || echo "rule '${rule}'"
@@ -212,6 +216,17 @@ if [[ p_limit -ge 0 ]]; then
 	[ -z "${verbose}" ] || echo "Rule written to '${depfile_out}'."
 else
 	[ -z "${verbose}" ] || echo "No rule output"
+fi
+
+if [[ ${#scan_prerequisites_result[*]} -lt 1 ]]; then
+	warning "No prerequisites found!"
+else
+	if [ -n "${phony}" ]; then
+		escape_for_rule "${scan_prerequisites_result[0]}" ''
+		rule="${escape_for_rule_result} :"
+		[ -z "${verbose}" ] || echo "rule '${rule}'"
+		echo "${rule}" >> "${depfile_out}"
+	fi
 fi
 
 [ -z "${verbose}" ] || echo "Done ${depfile_out}"

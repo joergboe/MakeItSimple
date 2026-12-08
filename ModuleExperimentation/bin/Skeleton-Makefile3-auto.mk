@@ -44,9 +44,6 @@ $(foreach line,$(CXX_SRC_OBJ_MOD_IF_REQ_LIST),\
   )\
 )
 
-# Writing the module-map.
-$(file > module-map.modm,...)
-
 # Macro reqs2cmi expands to all required cmi file names.
 # Requires the local variable reqs with the list of all required modules.
 reqs2cmi = $(foreach m,$(reqs),$(CXX_MOD_$(subst :,-,$(m))_CMI))
@@ -60,13 +57,13 @@ reqs2cmi = $(foreach m,$(reqs),$(CXX_MOD_$(subst :,-,$(m))_CMI))
 #    reqs - all required modules
 ifeq ($(CXX_SIMPLE_MAPPING),)
   define modul_rule_template
-  $(obj) $(cmi) &: $(src) $(dep) $(reqs2cmi)
+  $(obj) $(cmi) &: $(src) $(dep) module-map.modm $(reqs2cmi)
 	g++ -o $(obj) $$< -c -fmodule-mapper=module-map.modm ...
   endef
 else
   # For simple mapping, the rule is generated without recipe.
   define modul_rule_template
-  $(obj) $(cmi) : $(src) $(dep) $(reqs2cmi)
+  $(obj) $(cmi) : $(src) $(dep) module-map.modm $(reqs2cmi)
   endef
 endif
 
@@ -74,7 +71,7 @@ endif
 # Using the following local variables as input.
 # input: src, obj, dep, reqs
 define no_modul_rule_fragment
-$(obj) : $(src) $(dep) $(reqs2cmi)
+$(obj) : $(src) $(dep) module-map.modm $(reqs2cmi)
 endef
 
 # Generating rules for module units and non module units.
@@ -102,20 +99,25 @@ $(foreach line,$(CXX_SRC_OBJ_MOD_IF_REQ_LIST),\
   )\
 )
 
-# Completing the rules for non module units.
-nomodobjects = $(nomodsources:.cpp=.o)
-$(nomodobjects) : %.o : %.cpp %.dep
-	g++ -o $@ $< -c -fmodule-mapper=module-map.modm ...
-
-# Generate 'Pattern Rules' for for module units if Simple Mapping is activated.
+# Providing the recipe for for module units if Simple Mapping is activated.
 ifneq ($(CXX_SIMPLE_MAPPING),)
-%.o modulecache/%.gcm :: %.cpp %.dep
+%.o modulecache/%.gcm :: %.cpp
 	g++ -o $(<:.cpp=.o) $< -c -fmodule-mapper=module-map.modm ...
 endif
+
+# Providing the recipe for non module units.
+nomodobjects = $(nomodsources:.cpp=.o)
+$(nomodobjects) : %.o : %.cpp
+	g++ -o $@ $< -c -fmodule-mapper=module-map.modm ...
 
 # Finally link all together.
 $(TARGET) : $(objects)
 	g++ -o $(TARGET) $^ ...
+
+# Writing the module-map if the content has changed.
+ifneq ...
+  $(file > module-map.modm,...)
+endif
 
 # --------------------------------------------------------------------------
 
@@ -127,13 +129,13 @@ $(TARGET) : $(objects)
 # (1) The firs rule lists the non module prerequisites for the depfiles.
 # (2) A variable contains the information about provided module.
 
-# Module Units:
+# Module units:
 # (1)
 src.dep : src.cpp header.h ...
 # (2)
 CXX_SRC_OBJ_MOD_IF_REQ_LIST += src.cpp;src.o;module-provided;1;module-required[; ...]
 
-# Non Module Units:
+# Non-module units:
 # (1)
 src.dep : src.cpp header.h ...
 # (3)

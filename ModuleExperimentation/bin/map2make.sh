@@ -25,7 +25,7 @@ myhelp() {
 	        -h            : Help
 	        -v            : Verbose
 	        -o <dbmfile>  : Output with module database in makefile format (*.m.dep).
-	        -n <var>      : The variablen name to be used in output. (Default: CXX_MOD_CMI_LIST)
+	        -n <var>      : The variable name to be used in output. (Default: CXX_MOD_CMI_LIST)
 
 	EOF
 }

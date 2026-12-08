@@ -8,56 +8,53 @@
 # With CXX_SIMPLE_MAPPING=1:
 # Problem with grouped pattern rule dependency propagation. (delete src1.o src2.o)
 
-.DEFAULT_GOAL ::= all
-
 # Getting the path of this makefile.
 this_makefile ::= $(lastword $(MAKEFILE_LIST))
 bin ::= $(dir $(this_makefile))
+
+# Prevent `make` from searching for an implicit rule for this file.
+.PHONY : $(this_makefile)
+
+# Check whether we need to be quiet.
+single_make_options ::= $(firstword -$(MAKEFLAGS))
+silent ::= $(findstring s,$(single_make_options))
+
+$(if $(silent),,$(info )$(info **** $(if $(MAKE_RESTARTS),RESTART # $(MAKE_RESTARTS),START) $(this_makefile). ****))
 
 # Include common functions and variables.
 inclfile ::= $(bin)common-definitions.mk
 include $(inclfile)
 .PHONY : $(inclfile) # Prevent `make` from searching for an implicit rule for this file.
-$(if $(common-definitions),,$(error $(red)ERROR: $(inclfile) not included$(res)))
+$(if $(common-definitions),,$(call error_col,$(inclfile) not included))
 
-$(if $(silent),,$(nl)$(info **** $(if $(MAKE_RESTARTS),RESTART # $(MAKE_RESTARTS),START) $(this_makefile).))
+$(if $(verbose_st),$(info MAKEFLAGS='$(MAKEFLAGS)'$(nl)MAKECMDGOALS='$(MAKECMDGOALS)'))
 
-# Removing all the built-in pattern rules.
-MAKEFLAGS += -r
-$(call info_d,MAKEFLAGS='$(MAKEFLAGS)')
-$(call info_d,MAKECMDGOALS='$(MAKECMDGOALS)')
+# For all Cleanup Goals, no dependency files are included; consequently, no make restarts occur.
+cleanup_goals = clean purge info
 
-# Place the default target before any before including any user defined project files.
-#.PHONY : all
-#all : all_
+.PHONY : all depend $(cleanup_goals)
 
 .DELETE_ON_ERROR:
 
-# Prevent `make` from searching for an implicit rule for this file.
-.PHONY : $(this_makefile)
+# Placing the default goal first.
+all :
 
 # Checking the command line goals.
-cleanup_goals = clean purge info
 goals ::= $(MAKECMDGOALS)
-# The variable cleanup is also used to prevent re-starts in cleanup case.
 cleanup ::= $(filter $(cleanup_goals),$(goals))
 ifneq ($(cleanup),)
   ifneq (,$(filter-out $(cleanup_goals),$(goals)))
-    $(error $(red)ERROR: The goals '$(cleanup_goals)' must not be used in conjunction with other targets.$(res))
+    $(call error_col,The goals '$(cleanup_goals)' must not be used in conjunction with other targets)
   endif
 endif
+
+$(if $(not_silent_st),$(info ))
 
 # Reading configuration from project file and figure out bin directory, build directory and cache directory.
 inclfile ::= $(bin)build-configuration.mk
 include $(inclfile)
 .PHONY : $(inclfile)
-$(if $(build-configuration),,$(error $(red)ERROR: $(inclfile) not included$(res)))
-
-# Figuring out source files and directories.
-inclfile ::= $(bin)source-configuration.mk
-include $(inclfile)
-.PHONY : $(inclfile)
-$(if $(source-configuration),,$(error $(red)ERROR: source-configuration not included$(res)))
+$(if $(build-configuration),,$(call error_col,$(inclfile) not included))
 
 # Module to CMI file mapper function for standard mapping - expands to the cmi file name.
 # Input: 1 - Module Name
@@ -69,51 +66,59 @@ mmap = $(mcache_p)$(subst :,-,$1).gcm
 ifeq ($(CXX_SIMPLE_MAPPING),)
   get_cmi_name = $(call mmap,$1)
 else
-  get_cmi_name = $(mcache_p)$2.gcm
+  get_cmi_name = $(mcbd_p)$2.gcm
 endif
 
 # If the final target name is not given, the target name is last path component from the current project directory.
 TARGET ?= $(lastword $(subst /, ,$(CURDIR)))
-$(call info_i,Build target '$(build_p)$(TARGET)'$(nl))
+$(if $(not_silent_st),$(info Build target '$(build_p)$(TARGET)'$(nl)))
 
-# The target is now known, we can implement the all target.
-.PHONY : all
-all : $(build_p)$(TARGET)
+# Figuring out source files and directories.
+inclfile ::= $(bin)source-configuration.mk
+include $(inclfile)
+.PHONY : $(inclfile)
+$(if $(source-configuration),,$(call error_col,$(inclfile) not included))
+$(if $(not_silent),$(info ))
 
-# Finally link all together. To avoid unnecessary expansion, this rule is placed before .SECONDEXPANSION.
+# Determining derived variables.
 objects ::= $(addprefix $(bbd_p),$(addsuffix .o,$(sources)))
-$(call info_d,objects = '$(objects)')
-$(build_p)$(TARGET) : $(objects) | $(build_ndot)
-	$(due_to)
-	$(CXX) -o '$@' $(foreach o,$(objects),'$(o)') $(CXXFLAGS) $(CPPFLAGS) $(LDFLAGS) $(TARGET_ARCH)
-	$(call echo_i,All done.)
-	$(spacer)
-
-# The (command line) goal 'depend' updates all dependency files.
 depfiles ::= $(addprefix $(bbd_p),$(addsuffix .dep,$(sources)))
-$(call info_d,depfiles = '$(depfiles)')
-.PHONY : depend
-depend : $(depfiles)
-	$(call echo_i,Dependency files are up to date.)
-	$(spacer)
-
-# Generating the module database for external modules in makefile format. (Placement before SECONDEXPANSION)
-$(build_p)external.m.dep : $(ext_modmap_list) | $(build_ndot)
-	$(due_to)
-	$(bin)map2make.sh -o '$@' $(foreach x,$^,'$(x)')
-	$(spacer)
+$(if $(verbose),$(info objects = '$(objects)'$(nl)depfiles = '$(depfiles)'))
 
 # This compiler options make the cmi inclusion verbose.
 infoflags ::= $(if $(verbose),-flang-info-include-translate -flang-info-module-cmi)
 
+# The target is now known, we can implement the all target.
+all : $(build_p)$(TARGET)
+
+# Finally link all together.
+$(build_p)$(TARGET) : $(objects) | $(build_ndot)
+	$(due_to)
+	$(CXX) -o '$@' $(call sq,$(objects)) $(CXXFLAGS) $(CPPFLAGS) $(LDFLAGS) $(TARGET_ARCH)
+	$(call echo_i,All done.)
+	$(spacer)
+
+# To avoid unnecessary expansion, place auxiliary rules before .SECONDEXPANSION.
+# The (command line) goal 'depend' updates all dependency files.
+depend : $(depfiles)
+	$(call echo_i,Dependency files are up to date.)
+	$(spacer)
+
+# The info target makes the printouts only. No depfiles are updated.
+info : ;
+
+# Generating the module database for external modules in makefile format.
+$(build_p)external.m.dep : $(ext_modmap_list) | $(build_ndot)
+	$(due_to)
+	$(bin)map2make.sh -o '$@' $(call sq,$^)
+	$(spacer)
+
 # Included header units must be available during dependency scan. Preparing the header mapper option.
 ifneq ($(hcache),gcm.cache)
-  hmap_opt ::= $(if $(request_header_translation),-fmodule-mapper=$(build_p)header-map.modm)
+  hmap_opt ::= $(if $(request_header_translation),-fmodule-mapper='$(build_p)header-map.modm')
 else
   hmap_opt ::=
 endif
-
-# TODO: Use -M or -MM ?
 
 # Stage 1: Generate dependency files (%.dep)
 
@@ -128,6 +133,7 @@ else
 	$(bin)p1689_to_make.sh -s -y -c '$(CXX_MODULE_CACHE)/$<.gcm' '$(bbd_p)$*.ddi' '$(bbd_p)$*.dep' '$(bbd_p)$*.o' '$<'
 endif
 	$(spacer)
+# TODO: Use -M or -MM ?
 
 .SECONDEXPANSION :
 
@@ -136,36 +142,31 @@ $(depfiles) : $(bbd_p)%.dep : | $$(if $$(call neq,$$(@D),.),$$(@D))
 
 # Stage 2: Generate object files (%.o)
 
-# Mapper File Dependency:
-# The object file rules have direct dependencies to imported module unit files and module cmi files,thus a
-# update of the 'module-map-h.txt' timestamp should not trigger the this rules.
-# However if the external module mapper file has changed, total different cmi files may come into play.
-# So there is dependency to the 'module-map-ext.modm' required.
-map_dep ::= $(ext_modmap_list)
-
-# Module Mapper Option:
-map_opt ::= $(if $(user_mapping),-fmodule-mapper=$(build_p)module-map.modm)
-# The content of the module map depends on the configuration of the build and does not change for one
-# configuration. So the module map is not a dependency for object files and cmi files.
-
-# Prefer simple variable favor for database variables.
+# Including the provided modules database in variable CXX_SRC_OBJ_MOD_IF_LIST,
+# 1. the header dependency rules and the module dependency rules,
+# 2. the provided modules database (CXX_SRC_OBJ_MOD_IF_LIST),
+# 3. the header units database (CXX_UNIT_CMI_LIST),
+# 4. the external modules database (CXX_MOD_CMI_LIST).
+# CXX_MOD_require1_CMI variables are resolved during secondary expansion.
+# Prefer simple variable flavor for database variables.
+CXX_SRC_OBJ_MOD_IF_LIST ::=
 CXX_UNIT_CMI_LIST ::=
 CXX_MOD_CMI_LIST ::=
-CXX_SRC_OBJ_MOD_IF_LIST ::=
 
 ifeq ($(cleanup),)
+
+  # Including the provided modules database.
+  # CXX_MOD_require1_CMI variables are resolved during secondary expansion.
+  # The rules may require the 'mmap' function.
+  include $(depfiles)
+
+  # Include header units database.
   ifneq ($(request_header_translation),)
-    # Include header module database.
-    include $(build_p)header.m.dep
+    include $(build_p)header-map.m.dep
   endif
 
-  # Include the external modules database: CXX_MOD_CMI_LIST
+  # Include the external modules database.
   include $(build_p)external.m.dep
-
-  # Including the provided modules database: CXX_SRC_OBJ_MOD_IF_LIST.
-  # CXX_MOD_require1_CMI variables are resolved during secondary expansion.
-  # Rules require mmap function.
-  include $(depfiles)
 
   ifneq ($(verbose),)
     $(info CXX_MOD_CMI_LIST ::=)
@@ -179,57 +180,76 @@ ifeq ($(cleanup),)
   endif
 endif
 
-# Macro expands to the prefix for header CMI files.
-ifneq ($(CXX_USE_MMAP_ROOT),)
-  ifeq ($(mcache),$(hcache))
-    mcache_2_hcache ::=
-    strip_mcache_root = $(patsubst $(mcache_p)%,%,$(cmi))
-  else
-    mcache_2_hcache ::= $(shell realpath $(hcache) --relative-to=$(mcbd) --canonicalize-missing)/
-    strip_mcache_root = $(cmi)
-  endif
-else
+# Generating the modulemap variable...
+modulemap ::=
+
+# Macro mcache_2_hcache expands to the cache prefix of header CMI files.
+# Using local variable:
+#    cmi - the header CMI file name
+ifeq ($(mcbd),$(hcache))
   mcache_2_hcache ::=
-  strip_mcache_root = $(cmi)
+else
+  mcache_2_hcache ::= $(call rel_path,$(mcbd),,$(hcache),)
+endif
+$(if $(verbose),$(info mcache_2_hcache = '$(mcache_2_hcache)'))
+
+# Macro strip_mcache_root strips the cache root from a header CMI file.
+ifneq ($(CXX_USE_MMAP_ROOT),)
+  # Using the $root statement in mapper file.
+  strip_mcache_root = $(patsubst $(mcbd_p)%,%,$(mcache_2_hcache))
+else
+  # Using an empty $root statement in mapper file.
+  strip_mcache_root = $(mcache_2_hcache)
 endif
 
-# Generate modulemap for header cmi files.
-modulemap ::=
+# ... for header cmi files.
 ifeq ($(strip $(CXX_UNIT_CMI_LIST)),)
-  $(call info_d,No header CMI database!)
+  $(if $(verbose),$(info No header CMI database!))
 endif
+# Provided local variables:
+#    mod - the module name (logical header name)
+#    cmi  - cmi name
+#    cmi_str - cmi file name with module cache prefix and root stripped.
 $(foreach line,$(CXX_UNIT_CMI_LIST),\
   $(let mod cmi,$(subst ;, ,$(line)),\
     $(let cmi_str,$(strip_mcache_root),\
-      $(eval modulemap += $$(mod);$$(mcache_2_hcache)$$(cmi_str))\
+      $(eval modulemap += $$(mod);$$(cmi_str))\
     )\
   )\
 )
 
 # Generate the dependency variables and the module map for external provided modules.
 ifeq ($(strip $(CXX_MOD_CMI_LIST)),)
-  $(call info_d,No external module database!)
+  $(if $(verbose),$(info No external module database!))
 endif
+# Provided local variables:
+#    mod - the module name
+#    modi - internal module name (colon is replaced with dash)
+#    cmi  - cmi name; Must be an absolute path
 $(foreach line,$(CXX_MOD_CMI_LIST),\
   $(let mod cmi,$(subst ;, ,$(line)),\
     $(let modi,$(subst :,-,$(mod)),\
       $(if $(CXX_MOD_$(modi)_CMI),\
-        $(if $(keep_going),\
-          $(warning $(yel)WARNING: Duplicate module $(mod) in external modules!$(res))\
-        ,\
-          $(error $(red)ERROR: Duplicate module $(mod) in external modules!$(res))\
-        )\
+        $(call warning_col,Duplicate module $(mod) in external modules!)\
       )\
-      $(call info_d,CXX_MOD_$(modi)_CMI ::= $(cmi))\
+      $(if $(verbose),$(info CXX_MOD_$(modi)_CMI ::= $(cmi)))\
       $(eval CXX_MOD_$$(modi)_CMI ::= $$(cmi))\
       $(eval modulemap += $$(mod);$$(cmi))\
       $(if $(patsubst /%,,$(cmi)),\
         ,\
-        $(warning $(yel)WARNING: Relative CMI file in external modules database: $(cmi)$(res))\
+        $(call warning_col,Relative CMI file in external modules database: $(cmi))\
       )\
     )\
   )\
 )
+
+# We need a mapper file if we use a non default module mapping.
+map_opt ::= $(if $(user_mapping),-fmodule-mapper='$(build_p)module-map.modm')
+
+# We add the mapper file to the prerequisites of object file rules. When the mapper file
+# has substantial changes, all object files and CMI files must be re build.
+# As an improvement we may use individual mapper files for each object file.
+map_dep ::= $(if $(user_mapping),$(build_p)module-map.modm)
 
 # Variable modul_rule_template expands to the grouped target rule for module units including recipe.
 # Using the following local variables as input.
@@ -237,9 +257,10 @@ $(foreach line,$(CXX_MOD_CMI_LIST),\
 #    obj - object name
 #    dep - depfile name
 #    cmi - cmi file name
+# These local variables are not valid during secondary expansion.
 ifeq ($(CXX_SIMPLE_MAPPING),)
   define modul_rule_template
-  $(call info_d,generate module rule $(obj) $(cmi) &: $(src) $(dep) $(map_dep) | $(mcbd_ndot))
+  $(if $(verbose),$(info Module rule:$(nl)$(tab)$(obj) $(cmi) &: $(src) $(dep) $(map_dep) | $(mcbd_ndot)))
 
   $$(obj) $$(cmi) : my_obj ::= $$(obj)
   $$(obj) $$(cmi) &: $$(subst $$$$,$$$$$$$$,$$(src) $$(dep)) $$$$(map_dep) | $$$$(mcbd_ndot)
@@ -255,10 +276,12 @@ endif
 # Using the following local variables as input.
 #    cmi - cmi file name
 ifneq ($(CXX_USE_MMAP_ROOT),)
-  strip_mcache_root = $(patsubst $(mcache_p)%,%,$(cmi))
+  strip_mcache_root = $(patsubst $(mcbd_p)%,%,$(cmi))
 else
   strip_mcache_root = $(cmi)
 endif
+
+$(if $(verbose),$(info ))
 
 # Generating rules for module sources, module variables and module map and check for duplicate module.
 # Provided local variables:
@@ -270,10 +293,11 @@ endif
 #    cmi_str - cmi name stripped
 #    obj - object name
 #    dep - depfile name
-modsources ::= # Ensure the simply expanded variable flavor for the output variables.
+# Ensure the simply expanded variable flavor for the output variables.
+modsources ::=
 nomodsources ::=
 ifeq ($(strip $(CXX_SRC_OBJ_MOD_IF_LIST)),)
-  $(call info_d,No module database!)
+  $(if $(verbose),$(info No module database!))
 endif
 $(foreach line,$(CXX_SRC_OBJ_MOD_IF_LIST),\
   $(let src obj mod is_if,$(subst ;, ,$(line)),\
@@ -281,13 +305,9 @@ $(foreach line,$(CXX_SRC_OBJ_MOD_IF_LIST),\
       $(let modi cmi dep,$(subst :,-,$(mod)) $(call get_cmi_name,$(mod),$(src)) $(bbd_p)$(src).dep,\
         $(let cmi_str,$(strip_mcache_root),\
           $(if $(CXX_MOD_$(modi)_CMI),\
-            $(if $(keep_going),\
-              $(warning $(yel)WARNING: Duplicate module $(mod) in source unit $(src)$(res))\
-            ,\
-              $(error $(red)ERROR: Duplicate module $(mod) in source unit $(src)$(res))\
-            )\
+            $(call warning_col,Duplicate module $(mod) in source unit $(src).)\
           )\
-          $(call info_d,CXX_MOD_$(modi)_CMI ::= $(cmi))\
+          $(if $(verbose),$(info CXX_MOD_$(modi)_CMI ::= $(cmi)))\
           $(eval CXX_MOD_$$(modi)_CMI ::= $$(cmi))\
           $(eval modsources += $$(src))\
           $(eval modulemap += $$(mod);$$(cmi_str))\
@@ -299,16 +319,14 @@ $(foreach line,$(CXX_SRC_OBJ_MOD_IF_LIST),\
     )\
   )\
 )
-$(call info_i,modsources = '$(modsources)')
-$(call info_i,nomodsources = '$(nomodsources)')
+# NOTE: Generate only a warning, rather than an error, if modules appear more than once.
+# Otherwise, the build process could get stuck.
+$(if $(not_silent),$(info modsources = '$(modsources)'$(nl)nomodsources = '$(nomodsources)'))
 
-# Generating 'Static Pattern Rules' for non module units.
 nomodobjects ::= $(addprefix $(bbd_p),$(addsuffix .o,$(nomodsources)))
-$(call info_d,nomodobjects = '$(nomodobjects)')
-$(nomodobjects) : $(bbd_p)%.o : % $(subst $$,$$$$,$(bbd_p))%.dep $$(map_dep)
-	$(due_to)
-	$(CXX) -o '$@' '$<' -c $(map_opt) $(CXXFLAGS) $(CPPFLAGS) $(TARGET_ARCH) $(infoflags)
-	$(spacer)
+$(if $(verbose),$(info nomodobjects = '$(nomodobjects)'))
+
+$(if $(not_silent),$(info ))
 
 # Generate 'Pattern Rules' for for module units if Simple Mapping is activated.
 ifneq ($(CXX_SIMPLE_MAPPING),)
@@ -318,93 +336,108 @@ ifneq ($(CXX_SIMPLE_MAPPING),)
 	$(spacer)
 endif
 
-# Writing the module map file module-map.mod - final global module map
-ifeq ($(cleanup),)
-
-  ifneq ($(build),.)
-    ifeq ($(wildcard $(build)),)
-      $(warning $(yel)WARNING: Build directory '$(build)' does not exist.$(res))
-      $(call info_i,$(shell $(MKDIR) $(verbose) $(build)))
-    endif
-  endif
-
-  ifneq ($(CXX_USE_MMAP_ROOT),)
-    map_root = $$root $(mcbd)$(nl)
-  else
-    map_root =
-  endif
-  # NOTE: Trailing spaces are significant in GCC module map format.
-  map_new = $(subst ;, ,$(subst $(space),$(nl),$(modulemap)))
-
-  $(call info_i,Writing the module map file $(build_p)module-map.modm)
-  $(file > $(build_p)module-map.modm,$(map_root)$(map_new)$(nl))
-endif
-
-$(call info_d,)
+# Generating 'Static Pattern Rules' for non module units.
+$(nomodobjects) : $(bbd_p)%.o : % $(subst $$,$$$$,$(bbd_p))%.dep $$(map_dep)
+	$(due_to)
+	$(CXX) -o '$@' '$<' -c $(map_opt) $(CXXFLAGS) $(CPPFLAGS) $(TARGET_ARCH) $(infoflags)
+	$(spacer)
 
 # Creating all build directories.
 ifneq ($(bbd),.)
   all_build_dirs ::= $(bbd_ndot) $(addprefix $(bbd_p),$(buildsub_ndot))
-  $(call info_d,all_build_dirs = '$(all_build_dirs)')
+  $(if $(verbose),$(info all_build_dirs = '$(all_build_dirs)'))
   # the unique list of directory parts with trailing slash removed
   all_build_dir_parts ::= $(patsubst %/,%,$(sort $(foreach path,$(all_build_dirs),$(call all_dirs,$(path)/))))
-  $(call info_d,all_build_dir_parts = '$(all_build_dir_parts)')
+  $(if $(verbose),$(info all_build_dir_parts = '$(all_build_dir_parts)'))
 
   $(all_build_dir_parts) : % : | $$(@D)
 	$(run_tgt)
 	$(if $(patsubst %..,,$@),$(MKDIR) $(verbose) '$@')
 	$(spacer)
 else
-  $(call info_d,Storing build files in source directories.)
+  $(if $(verbose),$(info Storing build files in source directories.))
 endif
 
 # Creating all cmi directories.
 ifneq ($(mcbd),.)
   ifneq ($(bbd),$(mcbd))
     all_cmi_dirs ::= $(mcbd_ndot) $(addprefix $(mcbd_p),$(cmisub_ndot))
-    $(call info_d,all_cmi_dirs = '$(all_cmi_dirs)')
+    $(if $(verbose),$(info all_cmi_dirs = '$(all_cmi_dirs)'))
 
     all_cmi_dir_parts ::= $(patsubst %/,%,$(sort $(foreach path,$(all_cmi_dirs),$(call all_dirs,$(path)/))))
-    $(call info_d,all_cmi_dir_parts = '$(all_cmi_dir_parts)')
+    $(if $(verbose),$(info all_cmi_dir_parts = '$(all_cmi_dir_parts)'))
 
     $(all_cmi_dir_parts) : % : | $$(@D)
 	$(run_tgt)
 	$(if $(patsubst %..,,$@),$(MKDIR) $(verbose) '$@')
 	$(spacer)
   else
-    $(call info_d,Storing cmi files in build directories.)
+    $(if $(verbose),$(info Storing cmi files in build directories.))
   endif
 else
-  $(call info_d,Storing cmi files in source directories.)
+  $(if $(verbose),$(info Storing cmi files in source directories.))
 endif
 
 # Cleanup
-.PHONY : clean
+clean : builddirs_q ::= $(call sq,$(addprefix $(bbd_p),$(buildsub)))
+ifneq ($(CXX_SIMPLE_MAPPING),)
+  clean : cmidirs_q ::= $(call sq,$(addprefix $(mcbd_p),$(cmisub)))
+endif
 clean :
 	$(call echo_i,Cleanup...)
 	$(RM) $(verbose) '$(build_p)$(TARGET)'
-	$(RM) $(verbose) $(addprefix $(bbd_p),$(addsuffix /*.o,$(buildsub)))
-	$(RM) $(verbose) $(addprefix $(bbd_p),$(addsuffix /*.dep,$(buildsub)))
-	$(RM) $(verbose) $(addprefix $(bbd_p),$(addsuffix /*.dep~,$(buildsub)))
-	$(RM) $(verbose) $(addprefix $(bbd_p),$(addsuffix /*.ddi,$(buildsub)))
-	$(RM) $(verbose) $(build_p)module-map.modm
+	$(RM) $(verbose) $(addsuffix /*.o,$(builddirs_q))
+	$(RM) $(verbose) $(addsuffix /*.dep,$(builddirs_q))
+	$(RM) $(verbose) $(addsuffix /*.dep~,$(builddirs_q))
+	$(RM) $(verbose) $(addsuffix /*.ddi,$(builddirs_q))
+	$(RM) $(verbose) '$(build_p)module-map.modm' '$(build_p)external.m.dep'
 ifneq ($(CXX_SIMPLE_MAPPING),)
   # Simple module mapping requires a separate header cache directory.
   # This recipe may delete header cmi files, thus separate header cache is preferred.
-	$(RM) $(verbose) $(addprefix $(mcbd_p),$(addsuffix /*.gcm,$(cmisub)))
+	$(RM) $(verbose) $(addsuffix /*.gcm,$(cmidirs_q))
 else
-	$(RM) $(verbose) $(mcbd_p)*.gcm
+	$(RM) $(verbose) '$(mcbd_p)'*.gcm
 endif
 	$(spacer)
 
 # Purge directories.
-.PHONY : purge
 purge : clean
 	$(call echo_i,Purge...)
-	$(RMDIR) $(verbose) $(build_ndot) $(mcache_ndot)
+	$(RMDIR) $(verbose) '$(build_ndot)' '$(mcache_ndot)'
 	$(spacer)
 
-.PHONY : info
-info : ;
+# Writing the module-map only if the content has changed.
+# NOTE: Trailing spaces are significant in GCC module map format.
+ifeq ($(cleanup),)
 
-$(call info_i,**** END reading $(this_makefile).$(nl))
+  ifneq ($(build),.)
+    ifeq ($(wildcard $(build)),)
+      $(call warning_col,Build directory '$(build)' does not exist. Creating dir.)
+      temp ::= $(shell $(MKDIR) $(verbose) '$(build)')
+      $(if $(not_silent),$(info $(temp)))
+    endif
+  endif
+
+  ifneq ($(CXX_USE_MMAP_ROOT),)
+    map_root = $$root $(mcbd)$(nl)
+  else
+    map_root = $$root$(nl)
+  endif
+
+  modulemap_subst = $(subst ;, ,$(subst $(space),$(nl),$(modulemap)))
+
+  # The empty $root statement in the first line helps to distinguish empty module maps
+  # from non existing module map file.
+  modulemap_new ::= $(map_root)$(modulemap_subst)
+  modulemap_old ::= $(file < $(build_p)module-map.modm)
+
+  ifneq ($(modulemap_new),$(modulemap_old))
+    $(if $(not_silent),$(info Writing $(build_p)module-map.modm!))
+    $(file > $(build_p)module-map.modm,$(modulemap_new))
+  else
+    $(if $(not_silent),$(info No changes in $(build_p)module-map.modm.))
+  endif
+
+endif
+
+$(if $(not_silent),$(info **** END reading $(this_makefile). ****$(nl)))
